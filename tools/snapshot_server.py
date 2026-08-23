@@ -104,7 +104,16 @@ def hls_proxy(subpath: str):
 
 @app.route("/cameras")
 def list_cameras():
-    return {"cameras": list(_streams)}
+    return {
+        "cameras": [
+            {
+                "name": name,
+                "snapshot": f"/snapshot/{name}",
+                "hls": f"/hls/{name}/index.m3u8",
+            }
+            for name in _streams
+        ]
+    }
 
 
 if __name__ == "__main__":

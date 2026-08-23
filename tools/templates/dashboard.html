@@ -36,7 +36,7 @@
       flex-direction: column; align-items: center; justify-content: center;
     }
     .overlay.open { display: flex; }
-    .overlay video { max-width: 92vw; max-height: 78vh; background: #000; }
+    .overlay video { max-width: 92vw; max-height: 78vh; width: auto; background: #000; pointer-events: auto; }
     .overlay .close {
       position: absolute; top: 16px; right: 20px;
       background: none; border: none; color: #eee; font-size: 1.8em;
@@ -48,15 +48,44 @@
       padding: 6px 14px; cursor: pointer; font-size: 0.9em;
     }
     .switcher button.active { background: #3a7; border-color: #3a7; color: #000; }
+
+    .api-toggle {
+      display: block; margin: 0 auto 8px; background: #222; color: #eee;
+      border: 1px solid #444; border-radius: 4px; padding: 6px 14px;
+      cursor: pointer; font-size: 0.9em;
+    }
+    .api-panel {
+      display: none;
+      max-width: 720px; margin: 0 auto 16px; padding: 12px 16px;
+      background: #1a1a1a; border: 1px solid #333; border-radius: 6px;
+      font-size: 0.85em;
+    }
+    .api-panel.open { display: block; }
+    .api-panel h2 { font-size: 0.95em; margin: 0 0 8px; font-weight: normal; color: #aaa; }
+    .api-panel .endpoint-group { margin-bottom: 10px; }
+    .api-panel .endpoint-group .name { color: #8cf; margin-bottom: 2px; }
+    .api-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .api-row code {
+      flex: 1; background: #000; padding: 4px 8px; border-radius: 4px;
+      overflow-x: auto; white-space: nowrap; font-size: 0.9em;
+    }
+    .api-row button {
+      background: #333; color: #eee; border: 1px solid #555; border-radius: 4px;
+      padding: 3px 10px; cursor: pointer; font-size: 0.8em; flex-shrink: 0;
+    }
+    .api-row button:hover { background: #444; }
+    .api-panel p { color: #888; margin: 8px 0 0; line-height: 1.4; }
   </style>
 </head>
 <body>
   <h1>Security Cameras</h1>
+  <button class="api-toggle" id="api-toggle">Show API endpoints</button>
+  <div class="api-panel" id="api-panel"></div>
   <div class="grid" id="grid"></div>
 
   <div class="overlay" id="overlay">
     <button class="close" id="close-overlay">&times;</button>
-    <video id="overlay-video" muted autoplay playsinline controls></video>
+    <div id="overlay-video-slot"></div>
     <div class="switcher" id="switcher"></div>
   </div>
 
@@ -65,14 +94,19 @@
     const hlsBase = '/hls';
     const grid = document.getElementById('grid');
     const overlay = document.getElementById('overlay');
-    const overlayVideo = document.getElementById('overlay-video');
+    const overlayVideoSlot = document.getElementById('overlay-video-slot');
     const switcher = document.getElementById('switcher');
 
     function streamUrl(name) {
       return `${hlsBase}/${name}/index.m3u8`;
     }
 
-    // grid tiles
+    // Each camera's <video> is created once and lives in its grid tile.
+    // Opening the overlay moves that same element (with its live hls.js
+    // buffer intact) into the overlay instead of starting a fresh stream.
+    const tiles = {};
+    const videos = {};
+
     for (const name of cameras) {
       const tile = document.createElement('div');
       tile.className = 'tile';
@@ -85,6 +119,8 @@
 
       const video = tile.querySelector('video');
       const status = tile.querySelector('.status');
+      tiles[name] = tile;
+      videos[name] = video;
 
       if (Hls.isSupported()) {
         const hls = new Hls();
@@ -111,20 +147,22 @@
       switcher.appendChild(btn);
     }
 
-    let overlayHls = null;
+    let overlayedName = null;
 
     function selectOverlayCamera(name) {
-      if (overlayHls) {
-        overlayHls.destroy();
-        overlayHls = null;
+      if (name === overlayedName) return;
+
+      if (overlayedName) {
+        const prevVideo = videos[overlayedName];
+        prevVideo.removeAttribute('controls');
+        tiles[overlayedName].appendChild(prevVideo);
       }
-      if (Hls.isSupported()) {
-        overlayHls = new Hls();
-        overlayHls.loadSource(streamUrl(name));
-        overlayHls.attachMedia(overlayVideo);
-      } else if (overlayVideo.canPlayType('application/vnd.apple.mpegurl')) {
-        overlayVideo.src = streamUrl(name);
-      }
+
+      const video = videos[name];
+      video.setAttribute('controls', '');
+      overlayVideoSlot.appendChild(video);
+      overlayedName = name;
+
       for (const btn of switcher.children) {
         btn.classList.toggle('active', btn.textContent === name);
       }
@@ -137,16 +175,78 @@
 
     function closeOverlay() {
       overlay.classList.remove('open');
-      if (overlayHls) {
-        overlayHls.destroy();
-        overlayHls = null;
+      if (overlayedName) {
+        const video = videos[overlayedName];
+        video.removeAttribute('controls');
+        tiles[overlayedName].appendChild(video);
+        overlayedName = null;
       }
-      overlayVideo.removeAttribute('src');
+      for (const btn of switcher.children) btn.classList.remove('active');
     }
 
     document.getElementById('close-overlay').addEventListener('click', closeOverlay);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeOverlay(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeOverlay(); });
+
+    // API endpoints panel -- ready-to-use URLs for pulling frames/streams
+    // into your own tooling (e.g. a VLM reading /snapshot on an interval).
+    const apiToggle = document.getElementById('api-toggle');
+    const apiPanel = document.getElementById('api-panel');
+    const origin = window.location.origin;
+
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text).then(() => {
+        const original = btn.textContent;
+        btn.textContent = 'copied';
+        setTimeout(() => { btn.textContent = original; }, 1200);
+      });
+    }
+
+    function buildApiPanel() {
+      apiPanel.innerHTML = '<h2>API endpoints</h2>';
+
+      for (const name of cameras) {
+        const group = document.createElement('div');
+        group.className = 'endpoint-group';
+
+        const label = document.createElement('div');
+        label.className = 'name';
+        label.textContent = name;
+        group.appendChild(label);
+
+        const rows = [
+          { label: 'snapshot (single JPEG frame)', url: `${origin}/snapshot/${name}` },
+          { label: 'HLS stream', url: `${origin}/hls/${name}/index.m3u8` },
+        ];
+
+        for (const { url } of rows) {
+          const row = document.createElement('div');
+          row.className = 'api-row';
+          row.innerHTML = `<code>${url}</code><button>copy</button>`;
+          row.querySelector('button').addEventListener('click', (e) => copyText(url, e.target));
+          group.appendChild(row);
+        }
+
+        apiPanel.appendChild(group);
+      }
+
+      const camerasRow = document.createElement('div');
+      camerasRow.className = 'api-row';
+      const camerasUrl = `${origin}/cameras`;
+      camerasRow.innerHTML = `<code>${camerasUrl}</code><button>copy</button>`;
+      camerasRow.querySelector('button').addEventListener('click', (e) => copyText(camerasUrl, e.target));
+      apiPanel.appendChild(camerasRow);
+
+      const hint = document.createElement('p');
+      hint.textContent = 'GET the snapshot URL on an interval to pull single frames for your own analysis (e.g. feeding a VLM). GET /cameras for the full endpoint list as JSON.';
+      apiPanel.appendChild(hint);
+    }
+
+    buildApiPanel();
+    apiToggle.addEventListener('click', () => {
+      const open = apiPanel.classList.toggle('open');
+      apiToggle.textContent = open ? 'Hide API endpoints' : 'Show API endpoints';
+    });
   </script>
 </body>
 </html>
