@@ -9,3 +9,6 @@ auto.crt
 auto.key
 cloudflared.log
 mediamtx.yml
+.claude/
+snapshot_server.out.log
+snapshot_server.err.log
