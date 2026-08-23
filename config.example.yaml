@@ -1,0 +1,31 @@
+# Copy this file to config.yaml and fill in real values.
+# config.yaml is git-ignored so credentials never get committed.
+
+cameras:
+  - name: front-door
+    host: 192.168.1.101
+    onvif_port: 8000       # EVERSECU default ONVIF port
+    rtsp_port: 554
+    username: admin        # fixed by EVERSECU/CloudEdge, don't change
+    password: CHANGE_ME    # the ONVIF password you set in the O-KAM Pro app
+
+  - name: backyard
+    host: 192.168.1.102
+    onvif_port: 8000
+    rtsp_port: 554
+    username: admin
+    password: CHANGE_ME
+
+  - name: driveway
+    host: 192.168.1.103
+    onvif_port: 8000
+    rtsp_port: 554
+    username: admin
+    password: CHANGE_ME
+
+  - name: garage
+    host: 192.168.1.104
+    onvif_port: 8000
+    rtsp_port: 554
+    username: admin
+    password: CHANGE_ME

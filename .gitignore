@@ -1,0 +1,11 @@
+config.yaml
+.venv/
+.venv-win/
+__pycache__/
+*.pyc
+snapshots/
+.bin/
+auto.crt
+auto.key
+cloudflared.log
+mediamtx.yml
